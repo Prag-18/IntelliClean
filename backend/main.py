@@ -3,8 +3,8 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
-from models.grid_model import GridRequest
-from services.path_service import run_pathfinding
+from models.grid_model import GridRequest, SimulationRequest
+from services.path_service import run_pathfinding, run_simulation
 
 app = FastAPI(
     title="Smart Cleaning Robot AI Backend",
@@ -54,4 +54,35 @@ def pathfind(request: GridRequest) -> dict:
         raise HTTPException(
             status_code=500,
             detail=f"Pathfinding failed: {error}",
+        ) from error
+
+
+@app.post("/simulate")
+def simulate(request: SimulationRequest) -> dict:
+    """
+    Run the selected simulation mode.
+
+    Expected payload:
+    {
+        "grid": [[...]],
+        "start": [row, col],
+        "goal": [row, col] | null,
+        "mode": "maze | cleaning",
+        "algorithm": "bfs | dfs | astar"
+    }
+    """
+    try:
+        return run_simulation(
+            grid=request.grid,
+            start=request.start,
+            goal=request.goal,
+            mode=request.mode,
+            algorithm=request.algorithm,
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Simulation failed: {error}",
         ) from error

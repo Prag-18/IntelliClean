@@ -25,10 +25,10 @@ def get_neighbors(grid: Sequence[Sequence[int]], coordinate: Coordinate) -> List
     """Return valid non-wall neighbors using 4-directional movement."""
     row, col = coordinate
     candidates = [
-        (row - 1, col),  # up
         (row, col + 1),  # right
         (row + 1, col),  # down
         (row, col - 1),  # left
+        (row - 1, col),  # up
     ]
     return [candidate for candidate in candidates if is_walkable(grid, candidate)]
 
