@@ -51,11 +51,54 @@ const getDirtCells = (sourceGrid) => {
 
   return dirtCells;
 };
+const runCleaningMode = async ({ runId, controls, initialRobot, initialGrid }) => {
+  const workingGrid = initialGrid.map((r) => [...r]);
+  const start = [...initialRobot];
 
-const manhattanDistance = (fromCell, toCell) => {
-  return Math.abs(fromCell[0] - toCell[0]) + Math.abs(fromCell[1] - toCell[1]);
+  const markedGrid = toMarkedGrid(workingGrid, start, null);
+
+  const result = await fetchPathfind({
+    grid: markedGrid,
+    start,
+    goal: start,
+    algorithm: selectedAlgorithm,
+  });
+
+  const visited = result.visited || [];
+
+  setVisitedNodes([]);
+
+  const didAnimate = await animateSegment({
+    runId,
+    visitedSegment: visited,
+    pathSegment: visited,
+    segmentLabel: "Cleaning",
+    controls,
+    showVisited: true,
+    animatePathNodes: false,
+    onRobotStep: ([row, col]) => {
+      if (workingGrid[row][col] === 2) {
+        workingGrid[row][col] = 0;
+        markCellAsCleaned(row, col);
+      }
+    },
+  });
+
+  if (!didAnimate) return false;
+
+  setSimulationStats({
+    mode: "cleaning",
+    status: "Completed",
+    nodesExplored: result.nodes_explored || 0,
+    pathLength: visited.length,
+    cleanedCells: 0,
+    segments: 1,
+    time: result.time || 0,
+  });
+
+  setStatusMessage("Vacuum finished cleaning.");
+  return true;
 };
-
 const defaultStats = {
   mode: "-",
   algorithm: "-",
@@ -255,8 +298,11 @@ function App() {
     pathSegment,
     segmentLabel,
     controls,
+    onRobotStep,
+    showVisited = true,
+    animatePathNodes = true,
   }) => {
-    if (Array.isArray(visitedSegment) && visitedSegment.length > 0) {
+    if (showVisited && Array.isArray(visitedSegment) && visitedSegment.length > 0) {
       setStatusMessage(`${segmentLabel}: exploring nodes...`);
       const visitedDone = await animateVisitedNodes(
         visitedSegment,
@@ -278,18 +324,23 @@ function App() {
       return true;
     }
 
-    setStatusMessage(`${segmentLabel}: highlighting path...`);
-    const pathDone = await animatePath(
-      pathSegment,
-      (coordinate) => {
-        setPath((previous) => [...previous, coordinate]);
-      },
-      animationSpeed,
-      controls
-    );
+    if (animatePathNodes) {
+      setStatusMessage(`${segmentLabel}: highlighting path...`);
+      const pathDone = await animatePath(
+        pathSegment,
+        (coordinate) => {
+          setPath((previous) => [...previous, coordinate]);
+        },
+        animationSpeed,
+        controls
+      );
 
-    if (!pathDone || !isRunActive(runId)) {
-      return false;
+      if (!pathDone || !isRunActive(runId)) {
+        return false;
+      }
+    } else {
+      // Show the segment path immediately, then move right away.
+      setPath([...pathSegment]);
     }
 
     setStatusMessage(`${segmentLabel}: moving robot...`);
@@ -301,7 +352,9 @@ function App() {
         },
         onStepComplete: ([row, col]) => {
           setRobotPosition([row, col]);
-          markCellAsCleaned(row, col);
+          if (typeof onRobotStep === "function") {
+            onRobotStep([row, col]);
+          }
         },
       },
       animationSpeed,
@@ -353,18 +406,21 @@ function App() {
   };
 
   const runCleaningMode = async ({ runId, controls, initialRobot, initialGrid }) => {
-    let currentRobot = [...initialRobot];
+    let robot = [...initialRobot];
     const workingGrid = initialGrid.map((row) => [...row]);
+
     let cleanedCells = 0;
     let segments = 0;
     let totalNodesExplored = 0;
     let totalPathLength = 0;
     let totalTime = 0;
 
-    // Compute and animate one dirt target at a time to mimic real robot behavior.
-    while (isRunActive(runId)) {
+    clearSearchLayers();
+
+    while (true) {
       const dirtCells = getDirtCells(workingGrid);
 
+      // stop when all dirt cleaned
       if (dirtCells.length === 0) {
         setSimulationStats({
           mode: "cleaning",
@@ -375,97 +431,72 @@ function App() {
           segments,
           time: totalTime,
         });
-        setStatusMessage("Room Fully Cleaned");
+
+        setStatusMessage("Room fully cleaned");
         return true;
       }
 
-      // Choose nearest dirt by distance first, then pathfind and move immediately.
-      const prioritizedTargets = [...dirtCells].sort((cellA, cellB) => {
-        return (
-          manhattanDistance(currentRobot, cellA) -
-          manhattanDistance(currentRobot, cellB)
-        );
+      // pick next dirt (simple order)
+      const target = dirtCells[0];
+
+      setVisitedNodes([]);
+      setPath([]);
+
+      setStatusMessage(`Cleaning ${segments + 1}: moving to dirt`);
+
+      const markedGrid = toMarkedGrid(workingGrid, robot, target);
+
+      const result = await fetchPathfind({
+        grid: markedGrid,
+        start: robot,
+        goal: target,
+        algorithm: selectedAlgorithm,
       });
 
-      let selectedSegment = null;
+      const visited = result.visited || [];
+      const path = result.path || [];
 
-      for (let index = 0; index < prioritizedTargets.length; index += 1) {
-        if (!isRunActive(runId)) {
-          return false;
-        }
-
-        const target = prioritizedTargets[index];
-        setStatusMessage(`Cleaning ${segments + 1}: computing path...`);
-
-        const markedGrid = toMarkedGrid(workingGrid, currentRobot, target);
-        const result = await fetchPathfind({
-          grid: markedGrid,
-          start: currentRobot,
-          goal: target,
-          algorithm: selectedAlgorithm,
-        });
-
-        if (!isRunActive(runId)) {
-          return false;
-        }
-
-        totalNodesExplored += result.nodes_explored || 0;
-        totalTime += result.time || 0;
-
-        const candidatePath = Array.isArray(result.path) ? result.path : [];
-        if (candidatePath.length === 0) {
-          // Try the next nearest target if this one is blocked.
-          continue;
-        }
-
-        selectedSegment = {
-          target,
-          visited: Array.isArray(result.visited) ? result.visited : [],
-          path: candidatePath,
-          pathLength: result.path_length || 0,
-        };
-        break;
-      }
-
-      if (!selectedSegment) {
-        setSimulationStats({
-          mode: "cleaning",
-          status: "Incomplete",
-          nodesExplored: totalNodesExplored,
-          pathLength: totalPathLength,
-          cleanedCells,
-          segments,
-          time: totalTime,
-        });
-        setStatusMessage("Cleaning Incomplete");
+      if (path.length === 0) {
+        setStatusMessage("Some dirt unreachable");
         return true;
       }
 
-      segments += 1;
+      segments++;
+
       const didAnimate = await animateSegment({
         runId,
-        visitedSegment: selectedSegment.visited,
-        pathSegment: selectedSegment.path,
+        visitedSegment: visited,
+        pathSegment: path, // IMPORTANT: movement uses algorithm result
         segmentLabel: `Cleaning ${segments}`,
         controls,
+        showVisited: true,
+        animatePathNodes: true,
+        onRobotStep: ([row, col]) => {
+          if (workingGrid[row][col] === 2) {
+            workingGrid[row][col] = 0;
+            setGrid((prev) => {
+              const newGrid = prev.map((r) => [...r]);
+              newGrid[row][col] = 0;
+              return newGrid;
+            });
+
+            markCellAsCleaned(row, col);
+            cleanedCells++;
+          }
+        },
       });
 
-      if (!didAnimate || !isRunActive(runId)) {
-        return false;
-      }
+      if (!didAnimate) return false;
 
-      const [targetRow, targetCol] = selectedSegment.target;
-      totalPathLength += selectedSegment.pathLength;
-      currentRobot = [targetRow, targetCol];
-      cleanedCells += 1;
-      workingGrid[targetRow][targetCol] = 0;
-      // Handles the edge case where target equals current robot tile.
-      markCellAsCleaned(targetRow, targetCol);
+      // update robot position after reaching dirt
+      robot = target;
+      setRobotPosition(robot);
+
+      totalNodesExplored += result.nodes_explored || 0;
+      totalPathLength += result.path_length || 0;
+      totalTime += result.time || 0;
     }
-
-    return false;
   };
-
   const handleCellClick = (row, col) => {
     if (isRunning) {
       return;
@@ -599,18 +630,18 @@ function App() {
       const didAnimate =
         simulationMode === "maze"
           ? await runMazeMode({
-              runId,
-              controls,
-              start,
-              goal,
-              baseGrid,
-            })
+            runId,
+            controls,
+            start,
+            goal,
+            baseGrid,
+          })
           : await runCleaningMode({
-              runId,
-              controls,
-              initialRobot: start,
-              initialGrid: baseGrid,
-            });
+            runId,
+            controls,
+            initialRobot: start,
+            initialGrid: baseGrid,
+          });
 
       if (!didAnimate || !isRunActive(runId)) {
         return;
@@ -714,8 +745,8 @@ function App() {
   return (
     <div className="app-shell">
       <header className="hero">
-        <p className="hero-kicker">University AI Project</p>
-        <h1>Smart Cleaning Robot using AI Pathfinding</h1>
+        <h1>IntelliClean</h1>
+        <p className="hero-kicker">SMART CLEANING ROBOT USING AI PATHFINDING</p>
         <p>
           Build the floor layout, choose maze or cleaning mode, then watch the
           vacuum agent navigate around obstacles.
