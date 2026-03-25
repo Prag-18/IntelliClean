@@ -50,3 +50,33 @@ export const fetchPathfind = async ({ grid, start, goal, algorithm }) => {
 export const fetchSimulate = async ({ grid, start, goal, mode, algorithm }) => {
   return postJson("/simulate", { grid, start, goal, mode, algorithm });
 };
+
+/**
+ * Uploads an image and converts it into a grid on the backend.
+ */
+export const uploadLayoutImage = async (file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+
+  const response = await fetch(`${API_BASE_URL}/upload-layout`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!response.ok) {
+    let detail = "";
+
+    try {
+      const errorJson = await response.json();
+      detail = errorJson?.detail ? `: ${errorJson.detail}` : "";
+    } catch (parseError) {
+      detail = "";
+    }
+
+    throw new Error(
+      `Layout upload failed (${response.status} ${response.statusText})${detail}`
+    );
+  }
+
+  return response.json();
+};

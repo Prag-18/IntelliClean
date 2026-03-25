@@ -3,10 +3,13 @@ import Grid from "./components/Grid";
 import Legend from "./components/Legend";
 import StatsPanel from "./components/StatsPanel";
 import { useSimulation } from "./hooks/useSimulation";
+import { uploadLayoutImage } from "./services/api";
+import { generateRandomDirt } from "./utils/dirtGenerator";
 
 function App() {
   const {
     grid,
+    setGrid,
     robotState,
     goalPosition,
     simulationMode,
@@ -17,6 +20,7 @@ function App() {
         isLoading,
     handleCellClick,
     statusMessage,
+    setStatusMessage,
     stats,
     editMode,
     isPaused,
@@ -34,6 +38,26 @@ function App() {
     setAnimationSpeed,
     handleStartSimulation,
   } = useSimulation();
+
+  const handleImageUpload = async (event) => {
+    const file = event.target.files[0];
+    if (!file) {
+      return;
+    }
+
+    try {
+      const data = await uploadLayoutImage(file);
+      setGrid(generateRandomDirt(data.grid, 0.1));
+      setStatusMessage("Layout loaded from image");
+    } catch (error) {
+      // Keep failure details in console for easier local debugging.
+      console.error(error);
+      setStatusMessage("Failed to load image");
+    } finally {
+      // Allow selecting the same file again without changing files.
+      event.target.value = "";
+    }
+  };
 
   return (
     <div className="app-shell">
@@ -79,6 +103,7 @@ function App() {
             onResetGrid={handleResetGrid}
             onSpeedChange={setAnimationSpeed}
             onStartSimulation={handleStartSimulation}
+            onImageUpload={handleImageUpload}
             selectedAlgorithm={selectedAlgorithm}
           />
           <StatsPanel stats={stats} />

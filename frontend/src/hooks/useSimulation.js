@@ -369,6 +369,120 @@ export const useSimulation = () => {
     return true;
   };
 
+  const runDFSCleaning = async ({
+    runId,
+    controls,
+    initialRobot,
+    initialGrid,
+  }) => {
+    const startedAt = performance.now();
+    const rows = initialGrid.length;
+    const cols = initialGrid[0].length;
+    const workingGrid = initialGrid.map((row) => [...row]);
+
+    const visited = new Set();
+    const stack = [[...initialRobot]];
+
+    const coordinateKeyForDFS = ([row, col]) => `${row}-${col}`;
+    const pathTraversal = [];
+    let cleanedCells = 0;
+
+    setStatusMessage("DFS cleaning: traversing layout");
+
+    while (stack.length > 0) {
+      if (!isRunActive(runId)) {
+        return false;
+      }
+
+      const current = stack.pop();
+      const key = coordinateKeyForDFS(current);
+
+      if (visited.has(key)) {
+        continue;
+      }
+
+      visited.add(key);
+      pathTraversal.push(current);
+
+      const [row, col] = current;
+
+      const neighbors = [
+        [row, col + 1],
+        [row + 1, col],
+        [row, col - 1],
+        [row - 1, col],
+      ];
+
+      for (let i = neighbors.length - 1; i >= 0; i -= 1) {
+        const [nextRow, nextCol] = neighbors[i];
+
+        if (
+          nextRow >= 0 &&
+          nextRow < rows &&
+          nextCol >= 0 &&
+          nextCol < cols &&
+          workingGrid[nextRow][nextCol] !== 1
+        ) {
+          stack.push([nextRow, nextCol]);
+        }
+      }
+    }
+
+    for (let index = 1; index < pathTraversal.length; index += 1) {
+      const segment = [pathTraversal[index - 1], pathTraversal[index]];
+      const didAnimate = await animateSegment({
+        runId,
+        visitedSegment: [pathTraversal[index]],
+        pathSegment: segment,
+        segmentLabel: "DFS Cleaning",
+        controls,
+        showVisited: true,
+        animatePathNodes: false,
+        onRobotStep: ([row, col]) => {
+          if (workingGrid[row][col] !== 2) {
+            return;
+          }
+
+          workingGrid[row][col] = 0;
+          cleanedCells += 1;
+
+          setGrid((previousGrid) => {
+            const nextGrid = previousGrid.map((gridRow) => [...gridRow]);
+            nextGrid[row][col] = 0;
+            return nextGrid;
+          });
+
+          triggerCleaningEffect(row, col);
+        },
+      });
+
+      if (!didAnimate || !isRunActive(runId)) {
+        return false;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    const remainingDirt = getDirtCells(workingGrid).length;
+    const elapsedSeconds = (performance.now() - startedAt) / 1000;
+
+    setSimulationStats({
+      mode: "cleaning",
+      status: remainingDirt === 0 ? "Completed" : "Partial",
+      nodesExplored: pathTraversal.length,
+      pathLength: Math.max(pathTraversal.length - 1, 0),
+      cleanedCells,
+      segments: Math.max(pathTraversal.length - 1, 0),
+      time: elapsedSeconds,
+    });
+
+    setStatusMessage(
+      remainingDirt === 0 ? "Room fully cleaned" : "Some dirt unreachable"
+    );
+
+    return true;
+  };
+
   const runCleaningMode = async ({
     runId,
     controls,
@@ -385,6 +499,15 @@ export const useSimulation = () => {
     let totalTime = 0;
 
     clearSearchLayers();
+
+    if (selectedAlgorithm === "dfs") {
+      return runDFSCleaning({
+        runId,
+        controls,
+        initialRobot,
+        initialGrid,
+      });
+    }
 
     while (true) {
       const dirtCells = getDirtCells(workingGrid);
@@ -404,23 +527,66 @@ export const useSimulation = () => {
         return true;
       }
 
-      const target = dirtCells[0];
-
       setVisitedNodes([]);
       setPath([]);
 
-      setStatusMessage(`Cleaning ${segments + 1}: moving to dirt`);
+      setStatusMessage(`Cleaning ${segments + 1}: selecting next dirt`);
 
-      const markedGrid = toMarkedGrid(workingGrid, robot, target);
+      let bestTarget = null;
+      let bestResult = null;
+      let bestScore = Infinity;
 
       setIsLoading(true);
-      const result = await fetchPathfind({
-        grid: markedGrid,
-        start: robot,
-        goal: target,
-        algorithm: selectedAlgorithm,
-      });
-      setIsLoading(false);
+      try {
+        for (const dirt of dirtCells) {
+          if (!isRunActive(runId)) {
+            return false;
+          }
+
+          const markedGrid = toMarkedGrid(workingGrid, robot, dirt);
+
+          const candidateResult = await fetchPathfind({
+            grid: markedGrid,
+            start: robot,
+            goal: dirt,
+            algorithm: selectedAlgorithm,
+          });
+
+          if (!isRunActive(runId)) {
+            return false;
+          }
+
+          const candidatePath = Array.isArray(candidateResult.path)
+            ? candidateResult.path
+            : [];
+          if (candidatePath.length === 0) {
+            continue;
+          }
+
+          const score =
+            typeof candidateResult.path_length === "number"
+              ? candidateResult.path_length
+              : Math.max(candidatePath.length - 1, 0);
+
+          if (score < bestScore) {
+            bestScore = score;
+            bestTarget = dirt;
+            bestResult = candidateResult;
+          }
+        }
+      } finally {
+        setIsLoading(false);
+      }
+
+      if (!bestTarget || !bestResult) {
+        setStatusMessage("Some dirt unreachable");
+        return true;
+      }
+
+      const target = bestTarget;
+      const result = bestResult;
+
+      setStatusMessage(`Cleaning ${segments + 1}: moving to dirt`);
 
       const visited = result.visited || [];
       const path = result.path || [];
@@ -736,6 +902,7 @@ export const useSimulation = () => {
     isLoading,
     handleCellClick,
     statusMessage,
+    setStatusMessage,
     stats,
     editMode,
     isPaused,

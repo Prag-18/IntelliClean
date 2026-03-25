@@ -34,6 +34,7 @@ function ControlPanel({
   onLoadHouseLayout,
   onPlaceRandomDirt,
   onClearDirt,
+  onImageUpload,
   isRunning,
   isPaused,
 }) {
@@ -179,6 +180,17 @@ function ControlPanel({
           Clear Dirt
         </button>
       </div>
+
+      <label className="field-label" htmlFor="layout-upload">
+        Upload Layout
+      </label>
+      <input
+        id="layout-upload"
+        type="file"
+        accept="image/*"
+        onChange={onImageUpload}
+        disabled={isRunning}
+      />
     </section>
   );
 }
