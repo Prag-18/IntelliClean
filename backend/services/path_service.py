@@ -8,6 +8,7 @@ from typing import Callable, Dict, List, Sequence, Tuple
 from algorithms.astar import astar
 from algorithms.bfs import bfs
 from algorithms.dfs import dfs
+from algorithms.greedy import greedy
 from utils.helpers import is_walkable, is_within_bounds
 
 Coordinate = Tuple[int, int]
@@ -18,6 +19,7 @@ ALGORITHMS: Dict[str, AlgorithmFn] = {
     "bfs": bfs,
     "dfs": dfs,
     "astar": astar,
+    "greedy": greedy,
 }
 
 
@@ -71,7 +73,7 @@ def _validate_algorithm(name: str) -> str:
 
     algorithm = name.strip().lower()
     if algorithm not in ALGORITHMS:
-        raise ValueError("Unsupported algorithm. Use: bfs, dfs, or astar.")
+        raise ValueError("Unsupported algorithm. Use: bfs, dfs, astar, or greedy.")
     return algorithm
 
 
@@ -161,6 +163,7 @@ def _simulate_cleaning(
         best_target: Coordinate | None = None
         best_result: Dict[str, object] | None = None
         best_path_length: int | None = None
+        best_elapsed: float | None = None
 
         for dirt_coordinate in remaining_dirt:
             result, elapsed = _run_search(
@@ -169,8 +172,6 @@ def _simulate_cleaning(
                 dirt_coordinate,
                 algorithm_key,
             )
-            total_elapsed += elapsed
-            total_nodes_explored += int(result["nodes_explored"])
 
             path = result["path"]
             if not path:
@@ -181,8 +182,14 @@ def _simulate_cleaning(
                 best_target = dirt_coordinate
                 best_result = result
                 best_path_length = candidate_length
+                best_elapsed = elapsed
 
-        if best_target is None or best_result is None or best_path_length is None:
+        if (
+            best_target is None
+            or best_result is None
+            or best_path_length is None
+            or best_elapsed is None
+        ):
             return {
                 "mode": "cleaning",
                 "completed": False,
@@ -198,7 +205,9 @@ def _simulate_cleaning(
         paths_taken.append(best_result["path"])
         visited_segments.append(best_result["visited"])
         cleaned_cells.append([best_target[0], best_target[1]])
+        total_nodes_explored += int(best_result["nodes_explored"])
         total_path_length += best_path_length
+        total_elapsed += best_elapsed
         current_position = best_target
         working_grid[best_target[0]][best_target[1]] = 0
         remaining_dirt = [coordinate for coordinate in remaining_dirt if coordinate != best_target]

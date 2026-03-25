@@ -38,7 +38,7 @@ def pathfind(request: GridRequest) -> dict:
         "grid": [[...]],
         "start": [row, col],
         "goal": [row, col],
-        "algorithm": "bfs | dfs | astar"
+        "algorithm": "bfs | dfs | astar | greedy"
     }
     """
     try:
@@ -68,7 +68,7 @@ def simulate(request: SimulationRequest) -> dict:
         "start": [row, col],
         "goal": [row, col] | null,
         "mode": "maze | cleaning",
-        "algorithm": "bfs | dfs | astar"
+        "algorithm": "bfs | dfs | astar | greedy"
     }
     """
     try:

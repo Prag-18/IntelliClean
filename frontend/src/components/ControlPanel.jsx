@@ -81,6 +81,7 @@ function ControlPanel({
         <option value="bfs">BFS</option>
         <option value="dfs">DFS</option>
         <option value="astar">A*</option>
+        <option value="greedy">Greedy</option>
       </select>
 
       <div className="mode-group">
